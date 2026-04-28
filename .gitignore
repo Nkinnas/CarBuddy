@@ -1,0 +1,37 @@
+node_modules/
+dist/
+.env
+.env.*
+__pycache__/
+*.pyc
+venv/
+.venv/
+.vite/
+
+# IDE
+.vscode/
+.idea/
+
+# OS files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Logs
+*.log
+npm-debug.log*
+
+# Build artifacts
+*.egg-info/
+build/
+
+# Logo source folder (not needed in repo)
+CarLogos/
+
+# Claude Code
+.claude/
+
+# Documentation (keep README.md)
+CLAUDE.md
+DOCUMENTATION.md
+docs/documentation.md
