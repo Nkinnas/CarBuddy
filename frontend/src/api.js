@@ -17,7 +17,7 @@ async function request(endpoint, options = {}) {
     headers,
   });
 
-  if (res.status === 401) {
+  if (res.status === 401 && token) {
     localStorage.removeItem("token");
     localStorage.removeItem("user");
     window.location.href = "/";

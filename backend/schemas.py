@@ -114,3 +114,12 @@ class TunePlanRequest(BaseModel):
     @classmethod
     def validate_choices(cls, values):
         return values
+
+
+class CsvColumn(BaseModel):
+    header: str = Field(..., min_length=1, max_length=120)
+    samples: list[str] = Field(default_factory=list, max_length=5)
+
+
+class MapCsvChannelsRequest(BaseModel):
+    columns: list[CsvColumn] = Field(..., min_length=1, max_length=30)

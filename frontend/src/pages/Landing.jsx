@@ -21,8 +21,8 @@ export default function Landing() {
       setError("Email and password are required");
       return;
     }
-    if (password.length < 6) {
-      setError("Password must be at least 6 characters");
+    if (password.length < 8) {
+      setError("Password must be at least 8 characters");
       return;
     }
 
@@ -103,7 +103,7 @@ export default function Landing() {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 className="w-full px-4 py-2.5 bg-surface border border-border rounded-lg text-white placeholder-gray-500 focus:outline-none focus:border-accent transition-colors"
-                placeholder="At least 6 characters"
+                placeholder="At least 8 characters"
               />
             </div>
 
