@@ -25,7 +25,11 @@ export const KNOWN_CHANNELS = [
       "boost pressure gauge",
     ],
     metricAliases: ["boost pressure", "charge air pressure"],
-    units: { psi: (v) => v, bar: (v) => v * 14.5038, kPa: (v) => v * 0.145038 },
+    units: {
+      psi: { to: (v) => v, from: (v) => v },
+      bar: { to: (v) => v * 14.5038, from: (v) => v / 14.5038 },
+      kPa: { to: (v) => v * 0.145038, from: (v) => v / 0.145038 },
+    },
     metricUnit: "bar",
     guessUnit: (max) => (max <= 4 ? "bar" : max > 60 ? "kPa" : "psi"),
   },
@@ -36,7 +40,10 @@ export const KNOWN_CHANNELS = [
     displayUnit: "mph",
     aliases: ["vehicle speed", "speed", "gps speed", "speed obd", "wheel speed"],
     metricAliases: ["vehicle speed"],
-    units: { mph: (v) => v, kph: (v) => v * 0.621371 },
+    units: {
+      mph: { to: (v) => v, from: (v) => v },
+      kph: { to: (v) => v * 0.621371, from: (v) => v / 0.621371 },
+    },
     metricUnit: "kph",
     guessUnit: (max) => (max > 130 ? "kph" : "mph"),
   },
@@ -54,7 +61,11 @@ export const KNOWN_CHANNELS = [
       "throttle position",
       "throttle",
     ],
-    units: { "%": (v) => v, "0-1": (v) => v * 100 },
+    units: {
+      "%": { to: (v) => v, from: (v) => v },
+      "0-1": { to: (v) => v * 100, from: (v) => v / 100 },
+    },
+    displayUnits: ["%"], // 0-1 is only a logging format; always shown as %
     guessUnit: (max) => (max <= 1.5 ? "0-1" : "%"),
   },
   {
@@ -73,7 +84,10 @@ export const KNOWN_CHANNELS = [
       "ect",
     ],
     metricAliases: ["coolant temperature", "engine coolant temperature"],
-    units: { "°F": (v) => v, "°C": (v) => (v * 9) / 5 + 32 },
+    units: {
+      "°F": { to: (v) => v, from: (v) => v },
+      "°C": { to: (v) => (v * 9) / 5 + 32, from: (v) => ((v - 32) * 5) / 9 },
+    },
     metricUnit: "°C",
     guessUnit: (max) => (max <= 130 ? "°C" : "°F"),
   },
@@ -92,7 +106,10 @@ export const KNOWN_CHANNELS = [
       "iat",
     ],
     metricAliases: ["intake air temperature"],
-    units: { "°F": (v) => v, "°C": (v) => (v * 9) / 5 + 32 },
+    units: {
+      "°F": { to: (v) => v, from: (v) => v },
+      "°C": { to: (v) => (v * 9) / 5 + 32, from: (v) => ((v - 32) * 5) / 9 },
+    },
     metricUnit: "°C",
     guessUnit: (max) => (max <= 90 ? "°C" : "°F"),
   },
@@ -109,7 +126,11 @@ export const KNOWN_CHANNELS = [
       "power at the wheels",
     ],
     metricAliases: ["effective engine power"],
-    units: { hp: (v) => v, kW: (v) => v * 1.34102, PS: (v) => v * 0.98632 },
+    units: {
+      hp: { to: (v) => v, from: (v) => v },
+      kW: { to: (v) => v * 1.34102, from: (v) => v / 1.34102 },
+      PS: { to: (v) => v * 0.98632, from: (v) => v / 0.98632 },
+    },
     metricUnit: "kW",
     guessUnit: () => "hp",
   },
@@ -390,18 +411,34 @@ export function parseCSV(text) {
   return { channels, rows, syntheticTime };
 }
 
-/* Unit a channel is displayed in (known channels convert to a fixed unit;
-   pass-through channels show whatever the file logged). */
+/* Unit a channel is displayed in. Known channels default to their preferred
+   display unit but honor a user-picked `displayUnit`; pass-through channels
+   show whatever the file logged. The logged (source) unit — `ch.unit` — is
+   never changed here, so values are only ever re-expressed, never corrupted. */
 export function channelDisplayUnit(ch) {
   if (!ch.key) return ch.unit;
-  return DEF_BY_KEY[ch.key].displayUnit || "";
+  return ch.displayUnit || DEF_BY_KEY[ch.key].displayUnit || "";
 }
 
-/* Conversion fn from a channel's logged unit to its display unit. */
+/* Units offered in the display-unit picker for a channel (falls back to every
+   convertible unit when a channel doesn't restrict the list). */
+export function channelUnitOptions(ch) {
+  if (!ch.key) return [];
+  const def = DEF_BY_KEY[ch.key];
+  if (!def.units) return [];
+  return def.displayUnits || Object.keys(def.units);
+}
+
+/* Conversion fn from a channel's logged (source) unit to its display unit,
+   routed through the canonical base unit: source -> base -> display. */
 export function channelConverter(ch) {
   if (!ch.key) return null;
   const def = DEF_BY_KEY[ch.key];
-  return def.units ? def.units[ch.unit] || null : null;
+  if (!def.units) return null;
+  const src = def.units[ch.unit];
+  const dst = def.units[ch.displayUnit || def.displayUnit];
+  if (!src || !dst) return null;
+  return (v) => dst.from(src.to(v));
 }
 
 /* Min/max per known channel key over converted (display-unit) rows. */

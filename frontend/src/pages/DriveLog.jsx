@@ -15,6 +15,7 @@ import {
   parseCSV,
   DEF_BY_KEY,
   channelDisplayUnit,
+  channelUnitOptions,
   channelConverter,
   computeChannelStats,
   COMPARE_SUGGESTIONS,
@@ -43,11 +44,11 @@ const nameWithUnit = (ch) => {
 };
 
 const VIA_TEXT = {
-  header: "unit read from the column header",
-  source: "unit implied by the logger's format",
-  range: "unit guessed from the value range — change it if wrong",
-  default: "assumed unit",
-  ai: "mapped by AI — change the unit if wrong",
+  header: "logged unit read from the column header",
+  source: "logged unit implied by the logger's format",
+  range: "logged unit inferred from the value range",
+  default: "assumed logged unit",
+  ai: "column identified by AI",
 };
 
 /* ---------- Remembered AI column mappings (per header, in localStorage) ---------- */
@@ -149,7 +150,7 @@ export default function DriveLog() {
   const [activeLogId, setActiveLogId] = useState(null);
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState("");
-  const [unitOverrides, setUnitOverrides] = useState({});
+  const [displayUnits, setDisplayUnits] = useState({});
   const [compareSel, setCompareSel] = useState([]);
   const [customMap, setCustomMap] = useState({});
   const [aiMapping, setAiMapping] = useState(false);
@@ -189,7 +190,7 @@ export default function DriveLog() {
     setRawCsv(text);
     setFileName(name);
     setActiveLogId(logId);
-    setUnitOverrides({});
+    setDisplayUnits({});
     setCompareSel([]);
     setCustomMap(initialMap);
     setParsed(result);
@@ -264,12 +265,14 @@ export default function DriveLog() {
     setRawCsv("");
     setFileName("");
     setActiveLogId(null);
-    setUnitOverrides({});
+    setDisplayUnits({});
     setCompareSel([]);
     setCustomMap({});
   };
 
-  /* Channels with AI/saved mappings and the user's unit overrides applied */
+  /* Channels with AI/saved mappings applied, plus the user's chosen DISPLAY
+     unit. `unit` (the logged/source unit) is left untouched — only how we show
+     the values changes, so a display pick can never corrupt the raw data. */
   const channels = useMemo(() => {
     if (!parsed) return [];
     return parsed.channels.map((ch) => {
@@ -289,10 +292,16 @@ export default function DriveLog() {
           mapped: true,
         };
       }
-      if (unitOverrides[c.id]) c = { ...c, unit: unitOverrides[c.id], via: "user" };
+      if (c.key) {
+        const def = DEF_BY_KEY[c.key];
+        const chosen = displayUnits[c.id];
+        const displayUnit =
+          chosen && def.units && def.units[chosen] ? chosen : def.displayUnit;
+        c = { ...c, displayUnit };
+      }
       return c;
     });
-  }, [parsed, customMap, unitOverrides]);
+  }, [parsed, customMap, displayUnits]);
 
   /* Rows converted from logged units to display units */
   const dataRows = useMemo(() => {
@@ -357,6 +366,10 @@ export default function DriveLog() {
 
   const knownChans = channels.filter((c) => c.key);
   const extraChans = channels.filter((c) => !c.key);
+
+  /* Display unit for a known channel key (used to label preset charts + stats) */
+  const du = (key, fallback) =>
+    chanByKey[key] ? channelDisplayUnit(chanByKey[key]) : fallback;
 
   const xFmt = parsed?.syntheticTime ? (v) => `#${v}` : formatTime;
 
@@ -615,18 +628,17 @@ export default function DriveLog() {
         </div>
       </div>
 
-      {/* Detected channels + logged-unit overrides */}
+      {/* Detected channels + display-unit picker */}
       <div className="flex flex-wrap items-center gap-2">
         {knownChans.map((ch) => {
-          const def = DEF_BY_KEY[ch.key];
+          const opts = channelUnitOptions(ch);
+          const shown = channelDisplayUnit(ch);
           return (
             <div
               key={ch.id}
               className="flex items-center gap-1.5 bg-surface border border-border rounded-lg px-2.5 py-1.5 text-xs"
-              title={`Logged in ${ch.unit} (${VIA_TEXT[ch.via] || "set by you"})${
-                channelDisplayUnit(ch) !== ch.unit
-                  ? ` — shown as ${channelDisplayUnit(ch)}`
-                  : ""
+              title={`Logged in ${ch.unit} (${VIA_TEXT[ch.via] || "detected"})${
+                shown !== ch.unit ? ` · shown in ${shown}` : ""
               }`}
             >
               <span
@@ -634,22 +646,23 @@ export default function DriveLog() {
                 style={{ background: ch.color }}
               />
               <span className="text-gray-300">{ch.label}</span>
-              {def.units ? (
+              {opts.length > 1 ? (
                 <select
-                  value={ch.unit}
+                  value={ch.displayUnit}
                   onChange={(e) =>
-                    setUnitOverrides((p) => ({ ...p, [ch.id]: e.target.value }))
+                    setDisplayUnits((p) => ({ ...p, [ch.id]: e.target.value }))
                   }
                   className="bg-transparent text-gray-500 focus:outline-none cursor-pointer"
+                  title="Unit to display this channel in"
                 >
-                  {Object.keys(def.units).map((u) => (
+                  {opts.map((u) => (
                     <option key={u} value={u} className="bg-surface">
                       {u}
                     </option>
                   ))}
                 </select>
               ) : (
-                <span className="text-gray-500">{ch.unit}</span>
+                <span className="text-gray-500">{shown}</span>
               )}
               {ch.via === "range" && (
                 <span className="text-accent" title={VIA_TEXT.range}>
@@ -694,13 +707,13 @@ export default function DriveLog() {
       {/* Stat cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         {stats.peakPower !== null && (
-          <StatCard label="Peak Power" value={stats.peakPower} unit="hp" />
+          <StatCard label="Peak Power" value={stats.peakPower} unit={du("power", "hp")} />
         )}
         {stats.peakBoost !== null && (
-          <StatCard label="Peak Boost" value={stats.peakBoost} unit="psi" />
+          <StatCard label="Peak Boost" value={stats.peakBoost} unit={du("boost", "psi")} />
         )}
         {stats.maxSpeed !== null && (
-          <StatCard label="Max Speed" value={stats.maxSpeed} unit="mph" />
+          <StatCard label="Max Speed" value={stats.maxSpeed} unit={du("speed", "mph")} />
         )}
         {stats.peakRpm !== null && (
           <StatCard label="Peak RPM" value={stats.peakRpm} unit="rpm" />
@@ -743,7 +756,7 @@ export default function DriveLog() {
                   tick={{ fontSize: 12 }}
                   tickFormatter={fmt}
                   label={{
-                    value: "Boost (psi)",
+                    value: `Boost (${du("boost", "psi")})`,
                     angle: 90,
                     position: "insideRight",
                     fill: TICK,
@@ -769,7 +782,7 @@ export default function DriveLog() {
                   yAxisId="right"
                   type="monotone"
                   dataKey={chanByKey.boost.id}
-                  name="Boost (psi)"
+                  name={`Boost (${du("boost", "psi")})`}
                   stroke={DEF_BY_KEY.boost.color}
                   dot={false}
                   isAnimationActive={false}
@@ -800,7 +813,7 @@ export default function DriveLog() {
                   tick={{ fontSize: 12 }}
                   tickFormatter={fmt}
                   label={{
-                    value: "Speed (mph)",
+                    value: `Speed (${du("speed", "mph")})`,
                     angle: -90,
                     position: "insideLeft",
                     fill: TICK,
@@ -832,7 +845,7 @@ export default function DriveLog() {
                   yAxisId="left"
                   type="monotone"
                   dataKey={chanByKey.speed.id}
-                  name="Speed (mph)"
+                  name={`Speed (${du("speed", "mph")})`}
                   stroke={DEF_BY_KEY.speed.color}
                   dot={false}
                   isAnimationActive={false}
@@ -867,25 +880,45 @@ export default function DriveLog() {
                 stroke={TICK}
                 tick={{ fontSize: 12 }}
               />
-              <YAxis
-                stroke={TICK}
-                tick={{ fontSize: 12 }}
-                tickFormatter={fmt}
-                label={{
-                  value: "Temperature (°F)",
-                  angle: -90,
-                  position: "insideLeft",
-                  fill: TICK,
-                  fontSize: 12,
-                }}
-              />
+              {has("coolant") && (
+                <YAxis
+                  yAxisId="left"
+                  stroke={TICK}
+                  tick={{ fontSize: 12 }}
+                  tickFormatter={fmt}
+                  label={{
+                    value: `Coolant (${du("coolant", "°F")})`,
+                    angle: -90,
+                    position: "insideLeft",
+                    fill: TICK,
+                    fontSize: 12,
+                  }}
+                />
+              )}
+              {has("intake") && (
+                <YAxis
+                  yAxisId={has("coolant") ? "right" : "left"}
+                  orientation={has("coolant") ? "right" : "left"}
+                  stroke={TICK}
+                  tick={{ fontSize: 12 }}
+                  tickFormatter={fmt}
+                  label={{
+                    value: `Intake (${du("intake", "°F")})`,
+                    angle: has("coolant") ? 90 : -90,
+                    position: has("coolant") ? "insideRight" : "insideLeft",
+                    fill: TICK,
+                    fontSize: 12,
+                  }}
+                />
+              )}
               <Tooltip content={<ChartTooltip timeFmt={xFmt} />} />
               <Legend />
               {has("coolant") && (
                 <Line
+                  yAxisId="left"
                   type="monotone"
                   dataKey={chanByKey.coolant.id}
-                  name="Coolant (°F)"
+                  name={`Coolant (${du("coolant", "°F")})`}
                   stroke={DEF_BY_KEY.coolant.color}
                   dot={false}
                   isAnimationActive={false}
@@ -893,9 +926,10 @@ export default function DriveLog() {
               )}
               {has("intake") && (
                 <Line
+                  yAxisId={has("coolant") ? "right" : "left"}
                   type="monotone"
                   dataKey={chanByKey.intake.id}
-                  name="Intake (°F)"
+                  name={`Intake (${du("intake", "°F")})`}
                   stroke={DEF_BY_KEY.intake.color}
                   dot={false}
                   isAnimationActive={false}
